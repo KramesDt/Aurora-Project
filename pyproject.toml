@@ -1,0 +1,21 @@
+[project]
+name = "aurora"
+version = "0.1.0"
+description = "Voice- and text-controlled AI assistant for the Linux desktop"
+requires-python = ">=3.12"
+dependencies = [
+    "anthropic>=1.0",
+    "openai>=1.50",
+    "psutil>=6.0",
+    "python-dotenv>=1.0",
+]
+
+[project.scripts]
+aurora = "aurora.cli:main"
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["aurora*"]
