@@ -72,6 +72,8 @@ class DeepSeekProvider(Provider):
             raise LLMError(f"DeepSeek API error {e.status_code}: {e.message}") from e
         except openai.APIConnectionError as e:
             raise LLMError(f"Can't reach the DeepSeek API: {e}") from e
+        except Exception as e:  # SDK or dependency bug: report it instead of crashing
+            raise LLMError(f"DeepSeek call failed unexpectedly: {type(e).__name__}: {e}") from e
 
         if not response.choices:
             raise LLMError("DeepSeek returned no choices")

@@ -44,6 +44,14 @@ def check(tool: Tool, args: dict[str, Any], confirm: Confirmer) -> str | None:
         reason = blocked_reason(str(args.get("command", "")))
         if reason:
             return f"Blocked by safety rules ({reason})."
-    if tool.risk is Risk.CONFIRM and not confirm(tool, args):
+    needs_ok = tool.risk is Risk.CONFIRM
+    if not needs_ok and tool.confirm_if is not None:
+        needs_ok = tool.confirm_if(args) is not None
+    if needs_ok and not confirm(tool, public_args(tool, args)):
         return "The user declined this action."
     return None
+
+
+def public_args(tool: Tool, args: dict[str, Any]) -> dict[str, Any]:
+    """Arguments safe to show and log (secrets hidden)."""
+    return tool.redact(args) if tool.redact else args

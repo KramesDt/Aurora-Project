@@ -15,6 +15,13 @@ MPRIS_PREFIX = "org.mpris.MediaPlayer2."
 MPRIS_PATH = "/org/mpris/MediaPlayer2"
 PLAYER_IFACE = "org.mpris.MediaPlayer2.Player"
 
+# Where to look when ~/Music has no match. Overwritten from config at startup.
+MUSIC_SERVICE = "spotify"
+SERVICES = {
+    "spotify": ("Spotify", "https://open.spotify.com", "https://open.spotify.com/search/{q}"),
+    "youtube_music": ("YouTube Music", "https://music.youtube.com", "https://music.youtube.com/search?q={q}"),
+}
+
 
 # ---------- MPRIS ----------
 
@@ -77,6 +84,9 @@ def _now_playing(player: str) -> str:
 def media_control(action: str) -> str:
     player = _active_player()
     if not player:
+        sp = _spotify()
+        if sp:  # e.g. Spotify playing on a phone or speaker
+            return sp.now_playing() if action == "status" else sp.control(action)
         return "No media player is running."
     if action == "status":
         return _now_playing(player)
@@ -106,34 +116,70 @@ def _rhythmbox(*args: str) -> None:
                      stderr=subprocess.DEVNULL, start_new_session=True)
 
 
+def _open_url(url: str) -> None:
+    subprocess.Popen(["gio", "open", url], stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def _spotify():
+    """The Spotify Web API module if Aurora is connected to it (Premium), else None."""
+    if MUSIC_SERVICE != "spotify":
+        return None
+    from aurora.integrations import spotify
+    return spotify if spotify.is_configured() else None
+
+
 @tool(
     "play_music",
-    "Play music. With no query, resumes the current player (or starts Rhythmbox). With a "
-    "query (song, artist, album), plays matching files from ~/Music; if none match, opens a "
-    "YouTube Music search for it in the browser.",
-    {"query": {"type": "string", "description": "Optional song / artist / album."}},
+    "Play music. With no query, resumes playback. With a query, plays it on Spotify (in the "
+    "user's browser web player), or from ~/Music if the song is there. 'kind' says what the "
+    "query is when it matters: e.g. kind='artist' for 'play Burna Boy', 'playlist' for the "
+    "user's own playlists, 'liked' for their Liked Songs.",
+    {"query": {"type": "string", "description": "Optional song / artist / album / playlist."},
+     "kind": {"type": "string", "enum": ["any", "track", "artist", "album", "playlist", "liked"]}},
 )
-def play_music(query: str = "") -> str:
+def play_music(query: str = "", kind: str = "any") -> str:
     query = query.strip()
-    if not query:
-        player = _active_player()
-        if player:
+    service_name, home_url, search_url = SERVICES.get(MUSIC_SERVICE, SERVICES["spotify"])
+    sp = _spotify()
+    if not query and kind != "liked":
+        if _active_player():
             return media_control("play")
-        _rhythmbox("--play")
-        return "Started Rhythmbox and pressed play."
+        if sp:
+            return sp.play()
+        _open_url(home_url)
+        return f"Opened {service_name} in the browser; the user may need to press play."
 
-    tracks = _local_tracks(query)
-    if tracks:
+    tracks = _local_tracks(query) if query else []
+    if tracks and kind in ("any", "track"):
         _rhythmbox("--play-uri", tracks[0].as_uri())
         if len(tracks) > 1:
             _rhythmbox("--enqueue", *(t.as_uri() for t in tracks[1:50]))
         return f"Playing {tracks[0].stem}" + (f" (+{len(tracks) - 1} queued)" if len(tracks) > 1 else "") + "."
 
-    url = "https://music.youtube.com/search?q=" + urllib.parse.quote(query)
-    subprocess.Popen(["gio", "open", url], stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL, start_new_session=True)
-    return (f"No local music matches '{query}', so I opened a YouTube Music search for it. "
-            "The user needs to click a result to start playback.")
+    if sp:
+        return sp.play(query, kind)
+    _open_url(search_url.format(q=urllib.parse.quote(query)))
+    return (f"Opened a {service_name} search for '{query}' in the browser. Spotify isn't connected "
+            "(aurora --setup-spotify), so the user needs to click the result to start it.")
+
+
+@tool("queue_music", "Add a song to the Spotify queue (plays after the current one).",
+      {"query": {"type": "string", "description": "Song, optionally with the artist."}}, ["query"])
+def queue_music(query: str) -> str:
+    sp = _spotify()
+    if not sp:
+        raise ToolError("Queueing needs Spotify connected (aurora --setup-spotify).")
+    return sp.queue(query)
+
+
+@tool("music_shuffle", "Turn Spotify shuffle on or off.",
+      {"on": {"type": "boolean"}}, ["on"])
+def music_shuffle(on: bool) -> str:
+    sp = _spotify()
+    if not sp:
+        raise ToolError("Shuffle needs Spotify connected (aurora --setup-spotify).")
+    return sp.set_shuffle(on)
 
 
 # ---------- Volume ----------

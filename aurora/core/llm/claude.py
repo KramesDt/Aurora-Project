@@ -85,6 +85,8 @@ class ClaudeProvider(Provider):
             raise LLMError(f"Claude API error {e.status_code}: {e.message}") from e
         except anthropic.APIConnectionError as e:
             raise LLMError(f"Can't reach the Claude API: {e}") from e
+        except Exception as e:  # SDK or dependency bug: report it instead of crashing
+            raise LLMError(f"Claude call failed unexpectedly: {type(e).__name__}: {e}") from e
 
         if response.stop_reason == "refusal":
             return AssistantTurn(

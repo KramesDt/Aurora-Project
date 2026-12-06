@@ -7,7 +7,17 @@ dependencies = [
     "anthropic>=1.0",
     "openai>=1.50",
     "psutil>=6.0",
+    # The venv sees system packages (for PyGObject); Ubuntu's old pydantic/brotli break the SDKs.
+    "pydantic>=2.7",
+    "brotli>=1.2",
     "python-dotenv>=1.0",
+    # Voice: speech detection, speech-to-text, text-to-speech (all local)
+    "numpy>=1.26",
+    "faster-whisper>=1.0",
+    "piper-tts>=1.2",
+    # Screen and web: screenshot resizing, Aurora's own browser
+    "pillow>=10",
+    "playwright>=1.50",
 ]
 
 [project.scripts]
@@ -19,3 +29,6 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["aurora*"]
+
+[tool.setuptools.package-data]
+"aurora.gnome" = ["extension/*"]

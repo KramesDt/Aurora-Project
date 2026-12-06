@@ -19,7 +19,10 @@ from aurora.core.llm.base import (
     Turn,
     UserTurn,
 )
+from aurora.tools import browser as browser_tool
 from aurora.tools import files as files_tool
+from aurora.tools import media as media_tool
+from aurora.tools import screen as screen_tool
 from aurora.tools.registry import ToolError, all_tools, validate_args
 
 MAX_STEPS = 15         # tool rounds per request before giving up
@@ -37,7 +40,18 @@ Today is {date}.
 How to work:
 - Act, don't explain. When the user asks for something a tool can do, call the tool.
 - Prefer the specific tools (open_app, play_music, search_files, open_in_vscode, \
-system_stats, set_volume, media_control) over run_command.
+system_stats, set_volume, media_control, window tools) over run_command.
+- Windows: list_windows / focus_window / arrange_window / close_window. To act inside an \
+app, focus its window first, then press_keys / type_text. Keyboard shortcuts beat clicking.
+- Seeing the screen: look_at_screen and click_on_screen send a screenshot to a vision model \
+(off this computer) and clicks can miss, so use them only when the request needs the screen \
+and no other tool can do it; after a click, check the result if it matters.
+- The web: web_search and read_webpage for facts; browser_open / browser_click / \
+browser_type to do things on a website in Aurora's own browser (its logins are separate from \
+the user's Firefox); open_url to show the user a page in their Firefox. Never buy, pay, \
+send, post or delete anything online unless the user clearly asked for exactly that.
+- Music: play_music plays on Spotify (the user's browser web player) — pass kind='artist' \
+for an artist, 'playlist' for their playlists, 'liked' for Liked Songs.
 - Don't guess paths. If you aren't sure where something is, use search_files first.
 - If several things match and it matters which one, ask the user briefly.
 - If a tool fails, read the error and try a sensible alternative once; otherwise tell the user.
@@ -72,6 +86,9 @@ class Agent:
         self.history: list[Turn] = []
         if config.skip_dirs:
             files_tool.SKIP_DIRS = set(config.skip_dirs)
+        media_tool.MUSIC_SERVICE = config.music_service
+        screen_tool.CONFIG = config
+        browser_tool.HEADLESS = config.browser_headless
 
     def _build_providers(self) -> dict[str, Provider]:
         providers: dict[str, Provider] = {}
@@ -160,18 +177,19 @@ class Agent:
         if error:
             return ToolResult(call_id, error, is_error=True)
 
+        shown = safety.public_args(tool, args)
         refusal = safety.check(tool, args, self.confirm)
         if refusal:
-            safety.audit("tool_refused", tool=name, args=args, reason=refusal)
+            safety.audit("tool_refused", tool=name, args=shown, reason=refusal)
             return ToolResult(call_id, refusal, is_error=True)
 
-        self.on_event("tool_start", {"name": name, "args": args})
+        self.on_event("tool_start", {"name": name, "args": shown})
         try:
             output, is_error = tool.func(**args), False
         except ToolError as e:
             output, is_error = str(e), True
         except Exception as e:  # a tool bug shouldn't kill the session
             output, is_error = f"Tool crashed: {type(e).__name__}: {e}", True
-        safety.audit("tool_call", tool=name, args=args, ok=not is_error, output=output[:500])
+        safety.audit("tool_call", tool=name, args=shown, ok=not is_error, output=output[:500])
         self.on_event("tool_end", {"name": name, "output": output, "error": is_error})
         return ToolResult(call_id, output, is_error)

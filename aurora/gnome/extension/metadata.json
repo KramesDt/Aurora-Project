@@ -1,0 +1,7 @@
+{
+  "uuid": "aurora@dev.aurora",
+  "name": "Aurora",
+  "description": "Lets the Aurora assistant list and manage windows, take screenshots and press keys, over a private D-Bus service. Every call needs the token in ~/.local/state/aurora/shell-token.",
+  "shell-version": ["46", "47", "48", "49"],
+  "version": 1
+}

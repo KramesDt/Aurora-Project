@@ -21,6 +21,21 @@ class Tool:
     parameters: dict[str, Any]
     risk: Risk
     func: Callable[..., str]
+    # For SAFE tools whose risk depends on the arguments (e.g. which button a click hits):
+    # returns a reason to ask the user first, or None.
+    confirm_if: Callable[[dict[str, Any]], str | None] | None = None
+    # Hides secret arguments (e.g. text typed into a password field) from logs and prompts.
+    redact: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    # Plain-language description of a call for confirmation prompts ("Close the window …").
+    prompt: Callable[[dict[str, Any]], str] | None = None
+
+    def describe(self, args: dict[str, Any]) -> str:
+        if self.prompt:
+            try:
+                return self.prompt(args)
+            except Exception:
+                pass
+        return f"Use {self.name.replace('_', ' ')}"
 
     @property
     def spec(self) -> ToolSpec:
@@ -35,7 +50,10 @@ _REGISTRY: dict[str, Tool] = {}
 
 
 def tool(name: str, description: str, properties: dict[str, Any] | None = None,
-         required: list[str] | None = None, risk: Risk = Risk.SAFE):
+         required: list[str] | None = None, risk: Risk = Risk.SAFE,
+         confirm_if: Callable[[dict[str, Any]], str | None] | None = None,
+         redact: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+         prompt: Callable[[dict[str, Any]], str] | None = None):
     def decorator(func: Callable[..., str]) -> Callable[..., str]:
         _REGISTRY[name] = Tool(
             name=name,
@@ -47,6 +65,9 @@ def tool(name: str, description: str, properties: dict[str, Any] | None = None,
             },
             risk=risk,
             func=func,
+            confirm_if=confirm_if,
+            redact=redact,
+            prompt=prompt,
         )
         return func
 
@@ -55,7 +76,7 @@ def tool(name: str, description: str, properties: dict[str, Any] | None = None,
 
 def all_tools() -> dict[str, Tool]:
     # Importing the modules registers their tools.
-    from aurora.tools import apps, files, media, shell, system  # noqa: F401
+    from aurora.tools import apps, browser, files, media, screen, shell, system, windows  # noqa: F401
 
     return dict(_REGISTRY)
 
